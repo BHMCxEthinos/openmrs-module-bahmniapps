@@ -88,7 +88,7 @@ Bahmni.Clinical.FhirLabOrderResultsMapper = (function () {
 
     var getUploadedFile = function (report) {
         var form = _.find(report.presentedForm || [], function (presentedForm) {
-            return presentedForm.url;
+            return presentedForm && presentedForm.url;
         });
         if (!form) {
             return {};
@@ -117,6 +117,26 @@ Bahmni.Clinical.FhirLabOrderResultsMapper = (function () {
             notes: _.get(observation, 'note[0].text') || null,
             provider: _.get(report, 'performer[0].display') || null,
             resultDateTime: observation.issued || report.issued || null,
+            uploadedFileName: fileInfo.uploadedFileName,
+            labReportUrl: fileInfo.labReportUrl
+        };
+    };
+
+    var mapReportToFileResult = function (report, reportName) {
+        var fileInfo = getUploadedFile(report);
+        return {
+            accessionUuid: report.id,
+            accessionDateTime: getAccessionDateTime(report),
+            testName: reportName || getTestName(report) || fileInfo.uploadedFileName,
+            panelName: null,
+            result: null,
+            abnormal: false,
+            minNormal: null,
+            maxNormal: null,
+            testUnitOfMeasurement: null,
+            notes: null,
+            provider: _.get(report, 'performer[0].display') || null,
+            resultDateTime: report.issued || report.effectiveDateTime || null,
             uploadedFileName: fileInfo.uploadedFileName,
             labReportUrl: fileInfo.labReportUrl
         };
@@ -188,7 +208,8 @@ Bahmni.Clinical.FhirLabOrderResultsMapper = (function () {
                 abnormal: result.abnormal,
                 result: result.result,
                 accessionDateTime: result.accessionDateTime,
-                uploadedFileName: result.uploadedFileName
+                uploadedFileName: result.uploadedFileName,
+                labReportUrl: result.labReportUrl
             });
         });
 
@@ -204,15 +225,22 @@ Bahmni.Clinical.FhirLabOrderResultsMapper = (function () {
 
         (bundlesData || []).forEach(function (bundleData) {
             var reports = extractEntriesByType(bundleData.bundle, 'DiagnosticReport');
-            var observations = extractEntriesByType(bundleData.bundle, 'Observation');
-            if (reports.length === 0 || observations.length === 0) {
+            if (reports.length === 0) {
                 return;
             }
-
             var report = reports[0];
-            getLeafObservations(observations, bundleData.reportName).forEach(function (item) {
-                results.push(mapObservationToResult(item.observation, report, item.panelName));
-            });
+            var observations = extractEntriesByType(bundleData.bundle, 'Observation');
+            var leafObservations = getLeafObservations(observations, bundleData.reportName);
+            if (leafObservations.length === 0) {
+                var fileResult = mapReportToFileResult(report, bundleData.reportName);
+                if (fileResult) {
+                    results.push(fileResult);
+                }
+            } else {
+                leafObservations.forEach(function (item) {
+                    results.push(mapObservationToResult(item.observation, report, item.panelName));
+                });
+            }
         });
 
         return {
